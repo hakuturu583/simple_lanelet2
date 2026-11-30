@@ -23,6 +23,7 @@ use ll2_core::regelem::{
 };
 use ll2_projection::{GpsPoint, Projector};
 
+use crate::autoware::{self, Parser};
 use crate::osm::{Document, MemberType, Tags};
 
 fn attributes_of(tags: &Tags) -> AttributeMap {
@@ -164,7 +165,11 @@ fn assemble_ring(parts: Vec<LineString>, id: Id) -> (Vec<InnerBound>, Vec<String
 }
 
 /// Builds a map from a parsed document, collecting problems as it goes.
-pub fn to_map(document: &Document, projector: &dyn Projector) -> (Arc<LaneletMap>, Vec<String>) {
+pub fn to_map(
+    document: &Document,
+    projector: &dyn Projector,
+    parser: Parser,
+) -> (Arc<LaneletMap>, Vec<String>) {
     let map = LaneletMap::new_map();
     let mut errors = Vec::new();
 
@@ -433,6 +438,21 @@ pub fn to_map(document: &Document, projector: &dyn Projector) -> (Arc<LaneletMap
             } else if let Some(area) = areas.get(&relation.id) {
                 area.add_regulatory_element(regelem);
             }
+        }
+    }
+
+    // --- the Autoware parser ----------------------------------------------
+    // Last, as `AutowareOsmParser::parse` does it: the stock parser builds the map
+    // from the projected lat/lon, then the local frame replaces those coordinates,
+    // and then every lanelet is oriented again -- because the first orientation was
+    // decided on geometry that has just been thrown away. That re-alignment is why
+    // a map may state lat/lon that mean nothing, as Autoware's format says it may.
+    if parser == Parser::AutowareOsm {
+        errors.extend(autoware::apply_local_coordinates(document, &points));
+        for lanelet in lanelets.values() {
+            let (left, right) = align(lanelet.left_bound(), lanelet.right_bound());
+            lanelet.set_left_bound(left);
+            lanelet.set_right_bound(right);
         }
     }
 

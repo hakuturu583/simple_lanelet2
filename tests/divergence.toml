@@ -62,3 +62,21 @@ pickle, as a versioned snapshot of their object graph. Upstream refuses to pickl
 any of its objects, so the reference reports the error under every pickle: key. \
 The map each pickle is taken of is emitted under ordinary keys and compared \
 normally."""
+
+[[allow]]
+case = "0320_autoware_osm_parser"
+key = "autoware_*"
+reason = """\
+Deliberate addition. `lanelet2.io.load` and `loadRobust` take a `parser=` naming the \
+handler to read with, which upstream's C++ has \
+(`lanelet::load(filename, parserName, projector, errors)`) but its Python bindings do \
+not bind, so `autoware_osm_handler` cannot be reached from Python there at all. The \
+reference raises on the argument and this stream is null for it; the `stock_` stream \
+of the same case is the one that has to agree."""
+
+[[allow]]
+case = "0320_autoware_osm_parser"
+key = "named_osm_handler_equals_default"
+reason = """\
+Same addition: naming the stock parser is reachable only through `parser=`, and the \
+reference has no such argument."""

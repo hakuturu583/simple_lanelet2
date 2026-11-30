@@ -130,17 +130,39 @@ distinction lives in the binding, not in the stored parameter.
   error is far below double precision — but measure before committing, sweeping Δλ up
   to 10° at several base latitudes.
 
-## Out of scope, and why it matters
+## The parser, and why it is named rather than registered
 
-`AutowareOsmParser` overrides node coordinates from `local_x`/`local_y` tags when
-present, and reads a `MetaInfo` element for versions. The Nishi-Shinjuku map carries
-**36,936** `local_x` tags, so reading it through plain `lanelet2.io.load` yields
-coordinates derived from lat/lon instead — plausible, but not what Autoware's own
-tooling produces. Say so prominently rather than half-implementing it.
+`AutowareOsmParser` is the stock OSM parser plus the local frame: where a node carries
+`local_x`/`local_y` tags, those replace the projected coordinates. The Nishi-Shinjuku
+map carries **36,936** of them, and Autoware's format extension says that a map
+written this way may state any `lat`/`lon` it likes, so long as it states some.
 
-The ROS-dependent halves of `utility.query` and `utility.utilities` need
-`geometry_msgs`/`rclpy`. Upstream imports those at module top, so the modules are
-unimportable without ROS; our shims must import neither and should raise on **call**.
+**It is reached by name, not by importing the extension.** The argument for the other
+design is good and wrong: lanelet2's factory keys parsers by extension and the last
+registration wins (`lanelet2_io/src/Factory.cpp`:
+`extensionRegistry_[extension] = factoryFunction`), so the extension's library load
+looks as though it must put this parser in front of the stock one. It does not. The
+Autoware oracle was asked directly — load a `local_x`/`local_y` map, import
+`autoware_lanelet2_extension_python`, load it again — and the reference returns the
+same lat/lon coordinates both times. So `lanelet2.io.load` here leaves them alone too,
+and `parser="autoware_osm_handler"` is how Autoware's own tooling asks for the other
+one (`lanelet::load(filename, "autoware_osm_handler", projector, &errors)`).
+
+Upstream does the replacement *after* the stock parser has built the map, and then
+orients every lanelet's boundaries again. The second step is not decoration: the stock
+parser decided which boundary was the left one from the projected geometry, which the
+first step has just thrown away. On a map whose `lat`/`lon` are placeholders that
+geometry is degenerate, every bound comes back reversed and the lanelets follow each
+other backwards — which is what `0320_autoware_osm_parser`'s `stock_` stream shows,
+and both implementations agree on it. `crates/ll2-io/src/load.rs` keeps both steps and
+their order.
+
+An area's ring is wound when it is built and is *not* rewound. That is upstream's
+behaviour too — its loop runs over `laneletLayer` alone.
+
+`parseVersions`, the parser's other half, reads a `MetaInfo` element for a format and
+map version. It is a static C++ method that the reference's own Python bindings do not
+expose, so there is nothing here to call it from; it stays out.
 
 ## Byte-identity on the Nishi-Shinjuku map: achieved
 
