@@ -92,6 +92,13 @@ Not implemented in either mode. Listed with reasons in `tests/divergence.toml`.
   took the snapshot had. The format is this library's own: it is read back by the
   same snapshot version only, and is not meant for files kept across upgrades —
   use OSM for that. Individual primitives still do not pickle.
+- **`parser=` on `lanelet2.io.load` and `loadRobust`** — which handler reads the
+  file, `"osm_handler"` (the default, and what every call without it gets) or
+  `"autoware_osm_handler"`. Upstream's C++ has the overload,
+  `lanelet::load(filename, parserName, projector, errors)`; its Python bindings bind
+  only the ones without a name, so Autoware's parser cannot be reached from Python
+  there at all. `0320_autoware_osm_parser` checks both halves: that omitting it
+  reproduces the reference, and what naming it changes.
 
 ## 3a. A note on versions
 
@@ -167,12 +174,11 @@ upstream, where registration happens when its shared library loads. See
 
 ### Not implemented
 
-- **`AutowareOsmParser`.** It overrides node coordinates from `local_x`/`local_y`
-  tags where present, and reads a `MetaInfo` element for versions. The Nishi-Shinjuku
-  map carries 36,936 `local_x` tags, so reading it through plain `lanelet2.io.load`
-  yields coordinates derived from lat/lon instead: plausible, and *not* what
-  Autoware's own tooling produces. Half-implementing this would be worse than not
-  having it, so it is absent and said so loudly.
+- **`AutowareOsmParser::parseVersions`.** The parser's coordinate half is here,
+  reached by name as `parser="autoware_osm_handler"` (see
+  `docs/AUTOWARE_EXTENSION.md`). `parseVersions`, which reads a `MetaInfo` element for
+  a format and map version, is a static C++ method the reference's own bindings do not
+  expose, so there is nothing here to call it from; it stays out.
 - Nothing in `utility.utilities`; it is complete. `getExpandedLanelet` needed
   lanelet2's polyline offset, which is not exposed to Python, so that algorithm is
   ported in `crates/ll2-core/src/geometry/offset.rs` — convex-run decomposition and a

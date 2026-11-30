@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use ll2_core::compat;
-use ll2_io::WriteParams;
+use ll2_io::{Parser, WriteParams};
 use ll2_projection::{GpsPoint, Origin, Projector, SphericalMercator};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyModule, PyString, PyTuple};
@@ -180,33 +180,60 @@ fn write_params(params: Option<&Bound<'_, PyAny>>) -> PyResult<WriteParams> {
     })
 }
 
-/// `lanelet2.io.load(filename, projector | origin)`.
+/// The parser of a `parser=` argument, or the stock one when it is absent.
+///
+/// `parser=` is an addition: upstream's C++ has
+/// `lanelet::load(filename, parserName, projector, errors)`, but its Python bindings
+/// bind only the overloads without a parser name, so there is no way to reach
+/// `autoware_osm_handler` from Python there. Omitting it is the reference's behaviour
+/// exactly, which is what every call that does not name a parser gets.
+fn resolve_parser(parser: Option<&str>) -> PyResult<Parser> {
+    let Some(name) = parser else {
+        return Ok(Parser::Osm);
+    };
+    Parser::from_name(name).ok_or_else(|| {
+        argument_error(
+            "load",
+            &format!(
+                "no parser is registered as {name:?}; known parsers are \
+                 \"osm_handler\" and \"autoware_osm_handler\""
+            ),
+        )
+    })
+}
+
+/// `lanelet2.io.load(filename, projector | origin, parser=None)`.
 #[pyfunction]
-#[pyo3(signature = (filename, projector = None))]
+#[pyo3(signature = (filename, projector = None, parser = None))]
 fn load(
     py: Python<'_>,
     filename: &str,
     projector: Option<&Bound<'_, PyAny>>,
+    parser: Option<&str>,
 ) -> PyResult<Py<PyLaneletMap>> {
+    let parser = resolve_parser(parser)?;
     let projector = match projector {
         Some(value) => resolve_projector(value)?,
         None => Box::new(SphericalMercator::new(Origin::default_origin())),
     };
-    let map = ll2_io::load(Path::new(filename), projector.as_ref())
+    let map = ll2_io::load_with(Path::new(filename), projector.as_ref(), parser)
         .map_err(|error| runtime(error.message()))?;
     Py::new(py, PyLaneletMap::wrap(map))
 }
 
-/// `lanelet2.io.loadRobust(filename, projector)` — the map plus any problems found.
+/// `lanelet2.io.loadRobust(filename, projector, parser=None)` — the map plus any
+/// problems found.
 #[pyfunction]
-#[pyo3(name = "loadRobust", signature = (filename, projector))]
+#[pyo3(name = "loadRobust", signature = (filename, projector, parser = None))]
 fn load_robust<'py>(
     py: Python<'py>,
     filename: &str,
     projector: &Bound<'_, PyAny>,
+    parser: Option<&str>,
 ) -> PyResult<Bound<'py, PyAny>> {
+    let parser = resolve_parser(parser)?;
     let projector = resolve_projector(projector)?;
-    let (map, errors) = ll2_io::load_robust(Path::new(filename), projector.as_ref())
+    let (map, errors) = ll2_io::load_robust_with(Path::new(filename), projector.as_ref(), parser)
         .map_err(|error| runtime(error.message()))?;
     let result = (
         Py::new(py, PyLaneletMap::wrap(map))?,

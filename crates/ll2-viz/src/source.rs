@@ -104,7 +104,11 @@ pub fn load_osm_str(text: &str, options: &LoadOptions) -> Result<LoadedMap, Stri
             ),
         };
 
-    let (map, load_errors) = ll2_io::load::to_map(&document, projector.as_ref());
+    // The stock parser, deliberately: the viewer decides for itself whether to take
+    // the local frame (`CoordinateSource`, `apply_local_xy` below), and offers that
+    // as a choice rather than as a property of the file.
+    let (map, load_errors) =
+        ll2_io::load::to_map(&document, projector.as_ref(), ll2_io::Parser::Osm);
     errors.extend(load_errors);
 
     // Each of these walks the whole point layer, cloning an `Arc` per point, and

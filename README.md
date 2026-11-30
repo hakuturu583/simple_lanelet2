@@ -240,12 +240,25 @@ registration there happens when the extension's shared library loads. Note that 
 process-wide and cannot be undone, so an unrelated module importing the extension
 changes what `lanelet2.io.load` produces from that point on.
 
-**Coordinates come from latitude and longitude, not from `local_x`/`local_y`.**
-Autoware's C++ `AutowareOsmParser` prefers those tags, and a real Autoware map is full
-of them — the Nishi-Shinjuku example carries 36,936. That parser is not reachable from
-Python in the reference either, so `lanelet2.io.load` behaves the same in both; our
-output on that map is byte-identical to the reference's. But it does mean the numbers
-differ from what Autoware's own C++ tooling produces.
+**A map in its own frame needs the Autoware parser, and you have to name it.**
+Autoware's format extension lets a map state its geometry as `local_x` / `local_y`
+tags on every node, with `lat` and `lon` present but meaningless; a real Autoware map
+is full of them — the Nishi-Shinjuku example carries 36,936. `AutowareOsmParser` reads
+those tags, and `lanelet2.io.load` does not reach it: not here, and — the Autoware
+oracle says so — not in the reference either, where importing the extension leaves the
+coordinates derived from latitude and longitude.
+
+So it is reached the way Autoware's own tooling reaches it, by name:
+
+```python
+map = lanelet2.io.load(path, projector, parser="autoware_osm_handler")
+```
+
+`parser=` is the one thing added to the stock API. Upstream's C++ has the overload
+(`lanelet::load(filename, parserName, projector, errors)`); its Python bindings do not
+bind it, which is why `autoware_osm_handler` is unreachable from Python there. Omit
+the argument and the reference's behaviour is reproduced exactly, as
+`0320_autoware_osm_parser` checks.
 
 `utility.query` and `utility.utilities` are provided apart from their ROS-dependent
 halves, which are defined but raise when called — upstream imports `geometry_msgs` and

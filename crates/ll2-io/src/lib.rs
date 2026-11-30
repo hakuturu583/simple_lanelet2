@@ -10,6 +10,7 @@
 //!
 //! Upstream: `lanelet2_io/src/{Io,OsmHandlerLoad,OsmHandlerWrite}.cpp`
 
+pub mod autoware;
 pub mod load;
 pub mod osm;
 pub mod save;
@@ -19,6 +20,7 @@ use std::path::Path;
 use ll2_core::map::LaneletMap;
 use ll2_projection::Projector;
 
+pub use autoware::Parser;
 pub use osm::WriteParams;
 
 /// Everything that can go wrong at the file level.
@@ -61,10 +63,19 @@ fn check_extension(path: &Path) -> Result<(), IoError> {
     }
 }
 
-/// Loads a map, collecting any problems rather than failing on the first.
+/// Loads a map with the stock OSM parser, collecting problems rather than failing.
 pub fn load_robust(
     path: &Path,
     projector: &dyn Projector,
+) -> Result<(std::sync::Arc<LaneletMap>, Vec<String>), IoError> {
+    load_robust_with(path, projector, Parser::Osm)
+}
+
+/// Loads a map with a named parser, collecting problems rather than failing.
+pub fn load_robust_with(
+    path: &Path,
+    projector: &dyn Projector,
+    parser: Parser,
 ) -> Result<(std::sync::Arc<LaneletMap>, Vec<String>), IoError> {
     check_extension(path)?;
     if !path.exists() {
@@ -79,7 +90,7 @@ pub fn load_robust(
     }
     let text = std::fs::read_to_string(path)
         .map_err(|e| IoError::FileNotFound(format!("{}: {e}", path.display())))?;
-    load_str_robust(&text, projector)
+    load_str_robust_with(&text, projector, parser)
 }
 
 /// Loads a map from OSM XML already in memory, collecting any problems rather than
@@ -96,8 +107,18 @@ pub fn load_str_robust(
     text: &str,
     projector: &dyn Projector,
 ) -> Result<(std::sync::Arc<LaneletMap>, Vec<String>), IoError> {
+    load_str_robust_with(text, projector, Parser::Osm)
+}
+
+/// Loads a map from OSM XML already in memory with a named parser, collecting any
+/// problems rather than failing on the first.
+pub fn load_str_robust_with(
+    text: &str,
+    projector: &dyn Projector,
+    parser: Parser,
+) -> Result<(std::sync::Arc<LaneletMap>, Vec<String>), IoError> {
     let (document, mut errors) = osm::parse(text).map_err(IoError::Parse)?;
-    let (map, load_errors) = load::to_map(&document, projector);
+    let (map, load_errors) = load::to_map(&document, projector, parser);
     errors.extend(load_errors);
     Ok((map, wrap_errors(PARSE_ERROR_HEADER, errors)))
 }
@@ -107,16 +128,35 @@ pub fn load_str(
     text: &str,
     projector: &dyn Projector,
 ) -> Result<std::sync::Arc<LaneletMap>, IoError> {
-    let (map, errors) = load_str_robust(text, projector)?;
+    load_str_with(text, projector, Parser::Osm)
+}
+
+/// Loads a map from OSM XML already in memory with a named parser, failing if
+/// anything went wrong.
+pub fn load_str_with(
+    text: &str,
+    projector: &dyn Projector,
+    parser: Parser,
+) -> Result<std::sync::Arc<LaneletMap>, IoError> {
+    let (map, errors) = load_str_robust_with(text, projector, parser)?;
     if errors.is_empty() {
         return Ok(map);
     }
     Err(IoError::Parse(join_errors(&errors)))
 }
 
-/// Loads a map, failing if anything went wrong.
+/// Loads a map with the stock OSM parser, failing if anything went wrong.
 pub fn load(path: &Path, projector: &dyn Projector) -> Result<std::sync::Arc<LaneletMap>, IoError> {
-    let (map, errors) = load_robust(path, projector)?;
+    load_with(path, projector, Parser::Osm)
+}
+
+/// Loads a map with a named parser, failing if anything went wrong.
+pub fn load_with(
+    path: &Path,
+    projector: &dyn Projector,
+    parser: Parser,
+) -> Result<std::sync::Arc<LaneletMap>, IoError> {
+    let (map, errors) = load_robust_with(path, projector, parser)?;
     if errors.is_empty() {
         return Ok(map);
     }
