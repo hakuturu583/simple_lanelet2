@@ -318,6 +318,26 @@ scripts earn their place: `cargo test` runs on the host, where wasm-bindgen's gl
 inert, so it cannot catch a module that fails to instantiate — and instantiating is
 not the same as a canvas in a shadow root receiving a wheel event.
 
+## Releasing
+
+A merge releases, and the pull request says so. [`release.yml`](.github/workflows/release.yml)
+reads one label off it, bumps `pyproject.toml`, `Cargo.toml` and `Cargo.lock`
+together, pushes the tag, and builds and publishes the wheels from it:
+
+| label | merging it |
+|---|---|
+| `release:major` | cuts `X+1.0.0` |
+| `release:minor` | cuts `X.Y+1.0` |
+| `release:patch` | cuts `X.Y.Z+1` |
+| `release:none` | cuts nothing |
+
+**Exactly one, and `release:none` is a decision rather than an omission.**
+[`release-label.yml`](.github/workflows/release-label.yml) fails a pull request that
+carries none, and one that carries two. Without that check the default is silence,
+and silence is how a merged feature sits unreleased: the label is the only thing
+that says a release was meant, so its absence cannot be told from a decision not to
+cut one. It happened — 1.4.0's feature was merged unlabelled and released days late.
+
 The container image has its own workflow rather than a fifth job here, because it
 costs a full Rust build per architecture and is wanted on a different set of events
 — see [`docker.yml`](.github/workflows/docker.yml). It builds on any pull request
