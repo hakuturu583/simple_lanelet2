@@ -1,0 +1,56 @@
+# Every pull request says what it releases, or says that it releases nothing.
+#
+# `release.yml` reads a `release:` label off the merged pull request and cuts a tag
+# from it; a pull request with no label cuts no release. That default is silent, and
+# silence is how a merged feature sits unreleased: the label is the only thing that
+# says a release was meant, so its absence cannot be told from a decision not to
+# release one. This asks for the decision instead -- exactly one of the four labels,
+# `release:none` being "deliberately nothing".
+#
+# Its own workflow rather than a job in `ci.yml`, because it has to run again when a
+# label changes, and `ci.yml` must not: that would rebuild the wheels and restore the
+# oracle's conda environment every time someone touched a label.
+name: Release label
+
+on:
+  pull_request:
+    # The default types do not include these two, and without them a label added
+    # after the first run would leave this check red with nothing to re-run.
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+jobs:
+  release-label:
+    name: exactly one release label
+    runs-on: ubuntu-latest
+    steps:
+      - name: check the labels
+        env:
+          # From the event, not the API: no token, and current on a label change.
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: |
+          set -euo pipefail
+          chosen=$(jq -r '.[] | select(startswith("release:"))' <<<"$LABELS" | sort)
+          count=$(printf '%s' "$chosen" | grep -c . || true)
+
+          if [ "$count" -eq 1 ]; then
+            echo "This pull request is labelled ${chosen}."
+            case "$chosen" in
+              release:none) echo "It cuts no release." ;;
+              *) echo "Merging it bumps the ${chosen#release:} version and publishes." ;;
+            esac
+            exit 0
+          fi
+
+          if [ "$count" -eq 0 ]; then
+            echo "::error::This pull request has no release label. Add exactly one of"
+            echo "::error::release:major, release:minor, release:patch (merging it cuts"
+            echo "::error::that release) or release:none (merging it cuts no release)."
+          else
+            echo "::error::This pull request has more than one release label:"
+            printf '::error::  %s\n' $chosen
+            echo "::error::Pick exactly one -- release.yml refuses the rest."
+          fi
+          exit 1
