@@ -34,6 +34,18 @@ first. On Windows and linux `aarch64` that is the whole check; the three-way dif
 against the reference runs on linux `x86_64` only, because that is the only platform
 the reference `lanelet2` wheel exists for.
 
+### Pyodide
+
+The same crate builds as a [Pyodide](https://pyodide.org) wheel
+(`cp39-abi3-pyemscripten_*_wasm32`) with no change: `just pyodide-wheel`, with
+[pyodide-build](https://pypi.org/project/pyodide-build/), its cross-build
+environment and emsdk installed (`pyodide xbuildenv install`,
+`pyodide xbuildenv install-emscripten`) and Rust's `wasm32-unknown-emscripten`
+target added to the pinned toolchain. The wheel is not published. Upstream's tests
+pass in it; the diff-harness cases agree with a native build except in the last
+digits of a projection (the platforms' `libm` round differently) and where a case
+starts a subprocess, which Pyodide cannot.
+
 ## Bug-compatibility mode
 
 Upstream has a number of outright defects — a `__hash__` that contradicts `__eq__`, a
