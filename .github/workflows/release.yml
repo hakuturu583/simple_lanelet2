@@ -304,6 +304,17 @@ jobs:
           name: wheel-${{ matrix.os }}-${{ matrix.target }}
           path: dist
 
+  # The Pyodide wheel, built and smoke-tested in Node by pyodide.yml -- called, not
+  # triggered, for the same reason as docker.yml below. It uploads `wheel-pyodide`,
+  # which `publish` picks up with the native wheels.
+  pyodide:
+    name: pyodide wheel
+    needs: [resolve, verify]
+    if: ${{ !cancelled() && needs.verify.result == 'success' }}
+    uses: ./.github/workflows/pyodide.yml
+    with:
+      ref: ${{ needs.resolve.outputs.ref }}
+
   sdist:
     name: sdist
     needs: [resolve, verify]
@@ -326,8 +337,8 @@ jobs:
 
   publish:
     name: publish to PyPI
-    needs: [resolve, wheels, sdist]
-    if: ${{ !cancelled() && needs.wheels.result == 'success' && needs.sdist.result == 'success' && needs.resolve.outputs.publish == 'true' }}
+    needs: [resolve, wheels, pyodide, sdist]
+    if: ${{ !cancelled() && needs.wheels.result == 'success' && needs.pyodide.result == 'success' && needs.sdist.result == 'success' && needs.resolve.outputs.publish == 'true' }}
     runs-on: ubuntu-latest
     environment:
       name: pypi
@@ -340,6 +351,7 @@ jobs:
       # into `dist/` too -- where at best `twine check` rejects them, and in practice
       # the download itself fails and takes the release with it. That is what kept
       # 1.0.4, 1.1.0 and 1.1.1 off PyPI after their tags had already been cut.
+      # `wheel-*` covers the Pyodide wheel (`wheel-pyodide`) as well as the native ones.
       - uses: actions/download-artifact@v4
         with:
           pattern: wheel-*
