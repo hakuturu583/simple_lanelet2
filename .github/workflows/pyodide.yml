@@ -1,0 +1,141 @@
+# Builds the Pyodide wheel (`cp39-abi3-pyemscripten_*_wasm32`) with `just pyodide-wheel`
+# and puts it through `tools/smoke_pyodide.mjs` in Node: a real map loaded, a routing
+# graph built and a shortest path found, all inside Pyodide.
+#
+# It runs on pull requests and pushes that touch what goes into the wheel or how it is
+# built, so a change that breaks the Emscripten build is caught before a release does.
+# `release.yml` calls it through `workflow_call` with the tag to build: the wheel it
+# uploads (artifact `wheel-pyodide`) is the one that is published, next to the native
+# wheels -- for the same reason docker.yml is called rather than triggered (see the
+# header of release.yml).
+#
+# The toolchain is fixed by the Pyodide release: Pyodide 314.0.8 means CPython 3.14,
+# Emscripten 5.0.3 and the `pyemscripten_2026_0_wasm32` platform. pyodide-build is
+# pinned with it. cibuildwheel's `pyodide` platform is not used: it installs the
+# cross-build environment by version, through the index on pyodide.github.io, and this
+# installs it from the Pyodide GitHub release instead (`pyodide xbuildenv install
+# --url`). The environment and its emsdk are cached together, keyed on the versions.
+
+name: Pyodide
+
+on:
+  # The same list on both triggers; Actions does not honour YAML anchors.
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/pyodide.yml
+      - rust-toolchain.toml
+      - Cargo.toml
+      - Cargo.lock
+      - crates/**
+      - python/**
+      - pyproject.toml
+      - justfile
+      - tools/smoke_pyodide.mjs
+      - tests/data/mapping_example.osm
+  pull_request:
+    paths:
+      - .github/workflows/pyodide.yml
+      - rust-toolchain.toml
+      - Cargo.toml
+      - Cargo.lock
+      - crates/**
+      - python/**
+      - pyproject.toml
+      - justfile
+      - tools/smoke_pyodide.mjs
+      - tests/data/mapping_example.osm
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: commit, branch or tag to build
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pyodide-${{ inputs.ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  # They move together: a Pyodide release fixes its Python, Emscripten and platform.
+  PYODIDE_VERSION: "314.0.8"
+  PYODIDE_PYTHON: "3.14"
+  PYODIDE_BUILD_VERSION: "0.39.4"
+
+jobs:
+  wheel:
+    name: pyodide wheel (build + Node smoke test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      # The pinned toolchain (rust-toolchain.toml), with the Emscripten target. Read
+      # from the file so there is one pin.
+      - name: the pinned Rust with wasm32-unknown-emscripten
+        run: |
+          set -euo pipefail
+          channel=$(grep -m1 '^channel' rust-toolchain.toml | cut -d'"' -f2)
+          rustup toolchain install "$channel" --profile minimal --target wasm32-unknown-emscripten
+          rustc --version
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: pyodide
+
+      - uses: astral-sh/setup-uv@v5
+      - name: pyodide-build ${{ env.PYODIDE_BUILD_VERSION }}
+        run: |
+          set -euo pipefail
+          uv venv --python "$PYODIDE_PYTHON" "$RUNNER_TEMP/pyodide-build"
+          uv pip install --python "$RUNNER_TEMP/pyodide-build" "pyodide-build==$PYODIDE_BUILD_VERSION"
+          echo "$RUNNER_TEMP/pyodide-build/bin" >> "$GITHUB_PATH"
+          # Where every `pyodide` command below finds the cross-build environment.
+          echo "PYODIDE_XBUILDENV_PATH=$HOME/.cache/pyodide-xbuildenv" >> "$GITHUB_ENV"
+
+      - name: cache the cross-build environment and its emsdk
+        id: xbuildenv
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pyodide-xbuildenv
+          key: pyodide-xbuildenv-${{ env.PYODIDE_VERSION }}-build-${{ env.PYODIDE_BUILD_VERSION }}
+      - name: install the cross-build environment and its emsdk
+        if: steps.xbuildenv.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          pyodide xbuildenv install \
+            --url "https://github.com/pyodide/pyodide/releases/download/$PYODIDE_VERSION/xbuildenv-$PYODIDE_VERSION.tar.bz2"
+          pyodide xbuildenv install-emscripten
+      - name: the environment is the Pyodide release it claims to be
+        run: |
+          set -euo pipefail
+          pyodide config list
+          test "$(pyodide config get python_version | cut -d. -f1,2)" = "$PYODIDE_PYTHON"
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # The npm package of the same Pyodide release; micropip comes from its CDN.
+      - run: npm install --no-save "pyodide@$PYODIDE_VERSION"
+
+      # `pyodide build` finds no emcc on PATH and activates the emsdk installed above.
+      - name: build the wheel and run the smoke test
+        run: just pyodide-smoke
+      - name: one wheel, for the Pyodide platform
+        run: |
+          set -euo pipefail
+          ls -l target/pyodide
+          test "$(ls target/pyodide/*-pyemscripten_*_wasm32.whl | wc -l)" = 1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-pyodide
+          path: target/pyodide/*.whl
