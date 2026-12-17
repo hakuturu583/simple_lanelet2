@@ -78,6 +78,11 @@ upstream-tests:
 stubs: build
     ./.venv/bin/python tools/gen_stubs.py
 
+# A Pyodide wheel, into target/pyodide (README, "Pyodide"). Needs pyodide-build with
+# its xbuildenv and emsdk installed, and `rustup target add wasm32-unknown-emscripten`.
+pyodide-wheel:
+    pyodide build -o target/pyodide
+
 # The WebAssembly map viewer. `web/pkg` and `web/sample` are build outputs.
 web:
     tools/build_web.sh
