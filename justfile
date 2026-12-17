@@ -78,6 +78,20 @@ upstream-tests:
 stubs: build
     ./.venv/bin/python tools/gen_stubs.py
 
+# A Pyodide wheel, into target/pyodide (README, "Pyodide"). Needs pyodide-build with
+# its xbuildenv and emsdk installed, and `rustup target add wasm32-unknown-emscripten`.
+# `pyodide build` makes only the last directory of -o, and a fresh clone has no target/.
+pyodide-wheel:
+    rm -rf target/pyodide
+    mkdir -p target
+    pyodide build -o target/pyodide
+
+# The Pyodide wheel loaded in Node, a map routed through it. PYODIDE_INDEX_URL names a
+# Pyodide distribution of the version the wheel is built for; `pyodide` must be
+# resolvable from the repository (npm install pyodide@<that version>).
+pyodide-smoke: pyodide-wheel
+    node tools/smoke_pyodide.mjs
+
 # The WebAssembly map viewer. `web/pkg` and `web/sample` are build outputs.
 web:
     tools/build_web.sh

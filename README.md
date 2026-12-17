@@ -34,6 +34,27 @@ first. On Windows and linux `aarch64` that is the whole check; the three-way dif
 against the reference runs on linux `x86_64` only, because that is the only platform
 the reference `lanelet2` wheel exists for.
 
+### Pyodide
+
+The same crate builds as a [Pyodide](https://pyodide.org) wheel
+(`cp39-abi3-pyemscripten_*_wasm32`) with no change: `just pyodide-wheel`, with
+[pyodide-build](https://pypi.org/project/pyodide-build/), its cross-build
+environment and emsdk installed (`pyodide xbuildenv install`,
+`pyodide xbuildenv install-emscripten`) and Rust's `wasm32-unknown-emscripten`
+target added to the pinned toolchain. Upstream's tests pass in it; the diff-harness
+cases agree with a native build except in the last digits of a projection (the
+platforms' `libm` round differently) and where a case starts a subprocess, which
+Pyodide cannot.
+
+The Pyodide wheel is published to PyPI with the native ones, from the first release
+after 1.4.0 on (the `v*` tag that release cuts), so micropip installs it by version:
+`await micropip.install("simple-lanelet2==X.Y.Z")`. It is built for Pyodide 314.0.8
+(CPython 3.14, Emscripten 5.0.3, platform `pyemscripten_2026_0_wasm32`) and loads in
+that Pyodide or a later one of the same platform. Before it is published,
+`tools/smoke_pyodide.mjs` installs that very file in Pyodide under Node and routes a
+map through it (`just pyodide-smoke`; [`pyodide.yml`](.github/workflows/pyodide.yml),
+which also runs on pull requests that touch the build).
+
 ## Bug-compatibility mode
 
 Upstream has a number of outright defects — a `__hash__` that contradicts `__eq__`, a
@@ -322,7 +343,10 @@ not the same as a canvas in a shadow root receiving a wheel event.
 
 A merge releases, and the pull request says so. [`release.yml`](.github/workflows/release.yml)
 reads one label off it, bumps `pyproject.toml`, `Cargo.toml` and `Cargo.lock`
-together, pushes the tag, and builds and publishes the wheels from it:
+together, pushes the tag, and builds and publishes the wheels from it — Linux
+`x86_64` and `aarch64`, Windows `x64`, the Pyodide wheel (`pyemscripten_*_wasm32`,
+built and smoke-tested by [`pyodide.yml`](.github/workflows/pyodide.yml), which
+`release.yml` calls with the tag) and the sdist, in one Trusted Publishing upload:
 
 | label | merging it |
 |---|---|
